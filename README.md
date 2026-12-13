@@ -1,0 +1,79 @@
+# dsy1107-ms-negocio — Procesador 2 (Kafka Streams)
+
+Consume `ventas-validadas`, deduplica, calcula el total de cada venta y publica dos salidas:
+
+```
+ventas-validadas
+      │
+      ▼
+  deduplicar (eventId, state store 7 días)
+      │
+      ├──► ventas-procesadas   (1 venta final por evento, key = correlationId)
+      │
+      └──► ventanas 60 s (gracia 120 s) por tienda y eventTime
+                └──► ventas-agregadas   (total + cantidad por tienda y ventana)
+```
+
+## Decisiones de diseño
+
+### Deduplicación por `eventId`
+- State store **persistente con changelog** (RocksDB), replicado con **RF=2** (topics internos).
+- Alcance de **7 días** (`app.idempotencia.retencion-horas=168`).
+- Como el evento siempre lleva la misma clave (`storeId`), cae en la misma partición y el store local detecta el duplicado.
+- **Límite declarado:** un duplicado más viejo que el alcance de retención ya no se detecta y pasaría.
+
+### `eventTime` como tiempo de la ventana
+- Extractor propio (`EventTimeExtractor`) que lee `eventTime` del JSON.
+- Si no se puede leer, cae al timestamp del registro / tiempo de partición.
+- Ventanas de **60 s con 120 s de gracia**, configurables.
+
+### Tardíos
+- Dentro de la gracia: entran al agregado.
+- Más allá de la gracia: la venta **igual se procesa** (sale a `ventas-procesadas`), pero **no altera** el agregado ya emitido. Streams lo registra como `Skipping record for expired window` (dropped-records).
+
+### `exactly_once_v2`
+- `processing.guarantee: exactly_once_v2`: no se pierden ni duplican salidas al reintentar.
+- Los topics internos usan RF=2 (`spring.kafka.streams.replication-factor`), y el compose ya define `transaction.state.log.replication.factor=2`.
+
+### Regla de negocio de ejemplo
+- **10 % de descuento si el subtotal ≥ 50.000** (`app.negocio.*`). Cambiable por configuración.
+
+### Agregado
+- `suppress(untilWindowCloses)`: el agregado de una ventana se emite recién cuando la ventana cierra (fin + gracia).
+- El stream time avanza **por partición/tarea**: un evento de otra tienda que cae en otra partición no cierra ventanas de esta.
+
+## Configuración
+
+| Variable | Default |
+|---|---|
+| `KAFKA_BOOTSTRAP_SERVERS` | `localhost:9092,localhost:9093` |
+| `SERVER_PORT` | `8083` |
+| `STATE_DIR` | `./state` |
+| `TOPIC_VALIDADAS` | `ventas-validadas` |
+| `TOPIC_PROCESADAS` | `ventas-procesadas` |
+| `TOPIC_AGREGADAS` | `ventas-agregadas` |
+
+En `application.yml`: `app.negocio.descuento-umbral`, `app.negocio.descuento-porcentaje`, `app.idempotencia.retencion-horas`, `app.ventana.tamano-segundos`, `app.ventana.gracia-segundos`.
+
+## Ejecutar
+
+```powershell
+# 1) Infra (Kafka + ZooKeeper + Postgres) y topics
+cd ..\dsy1107-infra
+docker compose up -d
+powershell -ExecutionPolicy Bypass -File .\scripts\create-topics.ps1
+
+# 2) Servicio
+cd ..\dsy1107-ms-negocio
+.\mvnw.cmd spring-boot:run
+```
+
+El estado local de Streams queda en `state/` (ignorado por git).
+
+## Pruebas
+
+```powershell
+.\mvnw.cmd test
+```
+
+- `VentaNegocioTest`: subtotal, descuento en el umbral, suma de ítems, decimales y JSON de salida.

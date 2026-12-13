@@ -1,0 +1,29 @@
+spring:
+  application:
+    name: ms-negocio
+  kafka:
+    bootstrap-servers: ${KAFKA_BOOTSTRAP_SERVERS:localhost:9092,localhost:9093}
+    streams:
+      application-id: ms-negocio
+      replication-factor: 2          # topics internos (changelogs) con RF=2
+      state-dir: ${STATE_DIR:./state}
+      properties:
+        processing.guarantee: exactly_once_v2
+        default.timestamp.extractor: com.dsy1107.ms_negocio.EventTimeExtractor
+
+server:
+  port: ${SERVER_PORT:8083}
+
+app:
+  topics:
+    validadas: ${TOPIC_VALIDADAS:ventas-validadas}
+    procesadas: ${TOPIC_PROCESADAS:ventas-procesadas}
+    agregadas: ${TOPIC_AGREGADAS:ventas-agregadas}
+  negocio:
+    descuento-umbral: 50000
+    descuento-porcentaje: 0.10
+  idempotencia:
+    retencion-horas: 168
+  ventana:
+    tamano-segundos: 60
+    gracia-segundos: 120
