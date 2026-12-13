@@ -9,7 +9,6 @@ spring:
       state-dir: ${STATE_DIR:./state}
       properties:
         processing.guarantee: exactly_once_v2
-        default.timestamp.extractor: com.dsy1107.ms_negocio.EventTimeExtractor
 
 server:
   port: ${SERVER_PORT:8083}

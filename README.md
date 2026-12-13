@@ -25,7 +25,8 @@ ventas-validadas
 
 ### `eventTime` como tiempo de la ventana
 - Extractor propio (`EventTimeExtractor`) que lee `eventTime` del JSON.
-- Si no se puede leer, cae al timestamp del registro / tiempo de partición.
+- Se adjunta explícitamente a la fuente: `Consumed.with(...).withTimestampExtractor(...)`.
+- Si no se puede leer, cae al timestamp del registro.
 - Ventanas de **60 s con 120 s de gracia**, configurables.
 
 ### Tardíos
@@ -43,7 +44,14 @@ ventas-validadas
 - Métricas Micrometer: `ventas.procesadas` y `ventas.duplicadas`, expuestas en `/actuator/metrics`.
 
 ### Agregado
+- Acumulador `"cantidad;total"` en texto, sin serde propio; el total sale de la venta ya procesada.
 - `suppress(untilWindowCloses)`: el agregado de una ventana se emite recién cuando la ventana cierra (fin + gracia).
+- Salida de `ventas-agregadas` (clave = `storeId`):
+
+```json
+{"schemaVersion":1,"storeId":"tienda-01","windowStart":"...","windowEnd":"...","count":2,"totalAmount":55000.00}
+```
+
 - El stream time avanza **por partición/tarea**: un evento de otra tienda que cae en otra partición no cierra ventanas de esta.
 
 ## Código
@@ -52,7 +60,7 @@ ventas-validadas
 |---|---|
 | `EventTimeExtractor` | usa `eventTime` del JSON como tiempo de la ventana |
 | `VentaProcessor` | dedup por `eventId` + subtotal/descuento/total + métricas |
-| `StreamsTopology` | topología: `ventas-procesadas` y `ventas-agregadas` |
+| `NegocioTopology` | topología: `ventas-procesadas` y `ventas-agregadas` |
 | `VentaTopologyTest` | pruebas de topología con `TopologyTestDriver` |
 
 ## Configuración

@@ -39,7 +39,7 @@ class VentaTopologyTest {
     @BeforeEach
     void setUp() {
         StreamsBuilder builder = new StreamsBuilder();
-        new StreamsTopology().topologiaVentas(builder, json, metrics,
+        new NegocioTopology().topologia(builder, json, metrics,
                 VALIDADAS, PROCESADAS, AGREGADAS,
                 new BigDecimal("50000"), new BigDecimal("0.10"),
                 168, 5, 5);
@@ -49,7 +49,6 @@ class VentaTopologyTest {
         props.put(StreamsConfig.BOOTSTRAP_SERVERS_CONFIG, "dummy:9092");
         props.put(StreamsConfig.DEFAULT_KEY_SERDE_CLASS_CONFIG, Serdes.StringSerde.class);
         props.put(StreamsConfig.DEFAULT_VALUE_SERDE_CLASS_CONFIG, Serdes.StringSerde.class);
-        props.put(StreamsConfig.DEFAULT_TIMESTAMP_EXTRACTOR_CLASS_CONFIG, EventTimeExtractor.class);
 
         driver = new TopologyTestDriver(builder.build(), props);
         entrada = driver.createInputTopic(VALIDADAS,
@@ -105,10 +104,11 @@ class VentaTopologyTest {
         KeyValue<String, String> agg = agregadas.readKeyValue();
         assertEquals("tienda-01", agg.key);
         Map<?, ?> a = json.readValue(agg.value, Map.class);
+        assertEquals(1, ((Number) a.get("schemaVersion")).intValue());
         assertEquals("2026-12-13T18:00:00Z", a.get("windowStart"));
         assertEquals("2026-12-13T18:00:05Z", a.get("windowEnd"));
-        assertEquals(1, ((Number) a.get("cantidad")).intValue());
-        assertImporte("54000.00", a.get("total"));
+        assertEquals(1, ((Number) a.get("count")).intValue());
+        assertImporte("54000.00", a.get("totalAmount"));
         assertTrue(agregadas.isEmpty());
     }
 
