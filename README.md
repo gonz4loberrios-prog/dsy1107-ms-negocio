@@ -17,8 +17,9 @@ ventas-validadas
 ## Decisiones de diseño
 
 ### Deduplicación por `eventId`
-- State store **persistente con changelog** (RocksDB), replicado con **RF=2** (topics internos).
+- `VentaProcessor` guarda cada `eventId` en un **state store `KeyValue` persistente con changelog** (RocksDB), replicado con **RF=2** (topics internos).
 - Alcance de **7 días** (`app.idempotencia.retencion-horas=168`).
+- Purga periódica cada 10 minutos por **wall-clock time** (`PunctuationType.WALL_CLOCK_TIME`) para acotar el crecimiento del store.
 - Como el evento siempre lleva la misma clave (`storeId`), cae en la misma partición y el store local detecta el duplicado.
 - **Límite declarado:** un duplicado más viejo que el alcance de retención ya no se detecta y pasaría.
 
@@ -38,9 +39,21 @@ ventas-validadas
 ### Regla de negocio de ejemplo
 - **10 % de descuento si el subtotal ≥ 50.000** (`app.negocio.*`). Cambiable por configuración.
 
+### Observabilidad
+- Métricas Micrometer: `ventas.procesadas` y `ventas.duplicadas`, expuestas en `/actuator/metrics`.
+
 ### Agregado
 - `suppress(untilWindowCloses)`: el agregado de una ventana se emite recién cuando la ventana cierra (fin + gracia).
 - El stream time avanza **por partición/tarea**: un evento de otra tienda que cae en otra partición no cierra ventanas de esta.
+
+## Código
+
+| Archivo | Rol |
+|---|---|
+| `EventTimeExtractor` | usa `eventTime` del JSON como tiempo de la ventana |
+| `VentaProcessor` | dedup por `eventId` + subtotal/descuento/total + métricas |
+| `StreamsTopology` | topología: `ventas-procesadas` y `ventas-agregadas` |
+| `VentaTopologyTest` | pruebas de topología con `TopologyTestDriver` |
 
 ## Configuración
 
@@ -76,4 +89,5 @@ El estado local de Streams queda en `state/` (ignorado por git).
 .\mvnw.cmd test
 ```
 
-- `VentaNegocioTest`: subtotal, descuento en el umbral, suma de ítems, decimales y JSON de salida.
+- `VentaTopologyTest`: total, descuento en el umbral, clave `correlationId`, dedup por `eventId`, cierre de ventana y tardío fuera de gracia.
+- `MsNegocioApplicationTests`: carga del contexto Spring sin arrancar Streams.

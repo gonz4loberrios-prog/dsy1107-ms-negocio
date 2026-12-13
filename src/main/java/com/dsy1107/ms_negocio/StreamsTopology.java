@@ -20,13 +20,15 @@ import org.apache.kafka.streams.kstream.Produced;
 import org.apache.kafka.streams.kstream.Suppressed;
 import org.apache.kafka.streams.kstream.TimeWindows;
 import org.apache.kafka.streams.kstream.Windowed;
-import org.apache.kafka.streams.state.WindowStore;
+import org.apache.kafka.streams.state.StoreBuilder;
 import org.apache.kafka.streams.state.Stores;
+import org.apache.kafka.streams.state.WindowStore;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.kafka.annotation.EnableKafkaStreams;
 
+import io.micrometer.core.instrument.MeterRegistry;
 import tools.jackson.databind.json.JsonMapper;
 
 @Configuration
@@ -36,39 +38,40 @@ public class StreamsTopology {
     @Bean
     public KStream<String, String> topologiaVentas(
             StreamsBuilder builder,
-            VentaNegocio negocio,
             JsonMapper json,
+            MeterRegistry metrics,
             @Value("${app.topics.validadas}") String topicValidadas,
             @Value("${app.topics.procesadas}") String topicProcesadas,
             @Value("${app.topics.agregadas}") String topicAgregadas,
+            @Value("${app.negocio.descuento-umbral:50000}") BigDecimal umbral,
+            @Value("${app.negocio.descuento-porcentaje:0.10}") BigDecimal porcentaje,
             @Value("${app.idempotencia.retencion-horas:168}") long retencionHoras,
             @Value("${app.ventana.tamano-segundos:60}") long tamanoSegundos,
             @Value("${app.ventana.gracia-segundos:120}") long graciaSegundos) {
 
-        // Deduplicación: state store persistente (changelog replicado con RF=2),
-        // con alcance de 7 días (retención configurable).
-        builder.addStateStore(Stores.windowStoreBuilder(
-                Stores.persistentWindowStore("dedup-eventos",
-                        Duration.ofHours(retencionHoras), Duration.ofHours(1), false),
-                Serdes.String(), Serdes.String()));
+        long retencionMs = Duration.ofHours(retencionHoras).toMillis();
+
+        // Idempotencia: state store persistente con changelog (RF=2 por configuración de Streams).
+        StoreBuilder<?> idempotencia = Stores.keyValueStoreBuilder(
+                Stores.persistentKeyValueStore(VentaProcessor.STORE),
+                Serdes.String(), Serdes.Long());
+        builder.addStateStore(idempotencia);
 
         KStream<String, String> validadas = builder.stream(
                 topicValidadas, Consumed.with(Serdes.String(), Serdes.String()));
 
-        KStream<String, String> unicas = validadas.processValues(
-                () -> new DedupProcessor(json, "dedup-eventos"), "dedup-eventos");
+        KStream<String, String> procesadas = validadas.processValues(
+                () -> new VentaProcessor(json, metrics, umbral, porcentaje, retencionMs),
+                VentaProcessor.STORE);
 
         // Salida 1: una venta final por evento, con clave correlationId.
-        unicas
-                .map((k, v) -> {
-                    VentaNegocio.Procesada p = negocio.procesar(v);
-                    return KeyValue.pair(p.correlationId(), negocio.aJson(p));
-                })
+        procesadas
+                .map((k, v) -> KeyValue.pair(correlationId(json, v), v))
                 .to(topicProcesadas, Produced.with(Serdes.String(), Serdes.String()));
 
         // Salida 2: total y cantidad por tienda en ventanas de eventTime.
-        KTable<Windowed<String>, String> agregados = unicas
-                .mapValues(v -> negocio.procesar(v).total().toPlainString())
+        KTable<Windowed<String>, String> agregados = procesadas
+                .mapValues(v -> total(json, v).toPlainString())
                 .groupByKey(Grouped.with(Serdes.String(), Serdes.String()))
                 .windowedBy(TimeWindows.ofSizeAndGrace(
                         Duration.ofSeconds(tamanoSegundos), Duration.ofSeconds(graciaSegundos)))
@@ -84,7 +87,17 @@ public class StreamsTopology {
                 .map((wk, v) -> KeyValue.pair(wk.key(), aJsonAgregado(json, wk, v)))
                 .to(topicAgregadas, Produced.with(Serdes.String(), Serdes.String()));
 
-        return unicas;
+        return procesadas;
+    }
+
+    private static String correlationId(JsonMapper json, String valor) {
+        Map<?, ?> m = json.readValue(valor, Map.class);
+        return String.valueOf(m.get("correlationId"));
+    }
+
+    private static BigDecimal total(JsonMapper json, String valor) {
+        Map<?, ?> m = json.readValue(valor, Map.class);
+        return new BigDecimal(String.valueOf(m.get("total")));
     }
 
     @SuppressWarnings("unchecked")

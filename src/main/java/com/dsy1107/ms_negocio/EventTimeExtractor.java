@@ -9,8 +9,8 @@ import org.apache.kafka.streams.processor.TimestampExtractor;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
- * Usa el eventTime del propio evento como tiempo de la ventana.
- * Si no se puede extraer, cae al timestamp del registro (o al tiempo de partición).
+ * Usa el eventTime del propio evento como tiempo de la ventana,
+ * en lugar de la hora de llegada a Kafka.
  */
 public class EventTimeExtractor implements TimestampExtractor {
 
@@ -18,18 +18,11 @@ public class EventTimeExtractor implements TimestampExtractor {
 
     @Override
     public long extract(ConsumerRecord<Object, Object> record, long partitionTime) {
-        Object valor = record.value();
-        if (valor instanceof String texto) {
-            try {
-                Map<?, ?> m = JSON.readValue(texto, Map.class);
-                Object eventTime = m.get("eventTime");
-                if (eventTime != null) {
-                    return Instant.parse(eventTime.toString()).toEpochMilli();
-                }
-            } catch (Exception ignorado) {
-                // Si no se puede extraer, se usa el timestamp del registro.
-            }
+        try {
+            Map<?, ?> m = JSON.readValue((String) record.value(), Map.class);
+            return Instant.parse(String.valueOf(m.get("eventTime"))).toEpochMilli();
+        } catch (Exception e) {
+            return record.timestamp();
         }
-        return record.timestamp() >= 0 ? record.timestamp() : partitionTime;
     }
 }
