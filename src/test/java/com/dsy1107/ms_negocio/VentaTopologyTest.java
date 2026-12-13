@@ -109,6 +109,7 @@ class VentaTopologyTest {
         assertEquals("2026-12-13T18:00:05Z", a.get("windowEnd"));
         assertEquals(1, ((Number) a.get("count")).intValue());
         assertImporte("54000.00", a.get("totalAmount"));
+        assertTrue(agg.value.contains("\"totalAmount\":54000.00"), "el total debe conservar 2 decimales");
         assertTrue(agregadas.isEmpty());
     }
 

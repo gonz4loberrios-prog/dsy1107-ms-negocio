@@ -1,6 +1,7 @@
 package com.dsy1107.ms_negocio;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.Duration;
 import java.util.LinkedHashMap;
 import java.util.Map;
@@ -81,7 +82,7 @@ public class NegocioTopology {
                     out.put("windowStart", wk.window().startTime().toString());
                     out.put("windowEnd", wk.window().endTime().toString());
                     out.put("count", Long.parseLong(p[0]));
-                    out.put("totalAmount", new BigDecimal(p[1]));
+                    out.put("totalAmount", new BigDecimal(p[1]).setScale(2, RoundingMode.HALF_UP));
                     return KeyValue.pair(wk.key(), json.writeValueAsString(out));
                 })
                 .to(topicAgregadas, Produced.with(Serdes.String(), Serdes.String()));
