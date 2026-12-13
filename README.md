@@ -83,6 +83,21 @@ cd ..\dsy1107-ms-negocio
 
 El estado local de Streams queda en `state/` (ignorado por git).
 
+## Reset tras cambios de topología
+
+Kafka Streams conserva el estado de los stores internos en sus topics `*-changelog`.
+Si cambia la topología (nodos, stores o agregados) y se reutiliza el mismo `application-id`,
+puede restaurar estado viejo (por ejemplo, el buffer de `suppress`).
+
+En desarrollo, después de un cambio así:
+
+1. Detener el servicio (idealmente con `Ctrl+C`, para un shutdown limpio).
+2. Borrar los topics internos `ms-negocio-*`.
+3. Borrar la carpeta `state/`.
+4. Volver a arrancar.
+
+Los offsets de `ventas-validadas` ya están commiteados, así que no se reprocesa el histórico.
+
 ## Pruebas
 
 ```powershell
