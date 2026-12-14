@@ -34,3 +34,6 @@ build/
 
 ### Estado local de Kafka Streams ###
 state/
+
+negocio.txt
+salida.txt

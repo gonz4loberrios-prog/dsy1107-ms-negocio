@@ -1,0 +1,8 @@
+target/
+.git/
+.idea/
+.vscode/
+state/
+*.txt
+.env
+.env.*

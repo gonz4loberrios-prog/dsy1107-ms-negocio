@@ -18,6 +18,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 import io.micrometer.core.instrument.MeterRegistry;
+import io.micrometer.core.instrument.Timer;
 import tools.jackson.databind.json.JsonMapper;
 
 /**
@@ -100,6 +101,18 @@ public class VentaProcessor implements FixedKeyProcessor<String, String, String>
         out.put("status", "PROCESSED");
         out.put("processedAt", Instant.now().toString());
 
+        try {
+            Duration latencia = Duration.between(Instant.parse(String.valueOf(m.get("eventTime"))), Instant.now());
+            if (!latencia.isNegative()) {
+                Timer.builder("ventas.latencia.e2e")
+                        .description("Desde eventTime hasta que la venta queda procesada")
+                        .publishPercentileHistogram()
+                        .register(metrics)
+                        .record(latencia);
+            }
+        } catch (Exception ignorada) {
+            // un eventTime ilegible ya lo habría rechazado el validador
+        }
         metrics.counter("ventas.procesadas").increment();
         context.forward(record.withValue(json.writeValueAsString(out)));
     }
